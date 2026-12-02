@@ -94,8 +94,7 @@ describe('handOpenness', () => {
   it('is higher for an open hand than a fist', () => {
     const open = handOpenness(hand({ thumb: 'out', index: true, middle: true, ring: true, pinky: true }));
     const fist = handOpenness(hand({ thumb: 'in', ...curled }));
-    expect(open).toBeGreaterThan(fist);
-    expect(open).toBeGreaterThanOrEqual(0);
-    expect(open).toBeLessThanOrEqual(1);
+    expect(open).toBeGreaterThan(0.85); // a real open hand must reach near full scale
+    expect(fist).toBeLessThan(0.15); // and a fist near zero
   });
 });

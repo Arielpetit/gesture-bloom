@@ -136,7 +136,7 @@ const VERT = /* glsl */ `
       cos(t * 1.2 + aSeed.y * 70.0) * sin(t * 0.9 + aSeed.z * 40.0),
       sin(t * 1.8 + aSeed.z * 50.0) * cos(t * 1.1 + aSeed.x * 35.0)
     );
-    p += n * (uVib + act * 0.08) * uMotion;
+    p += n * (uVib + act * 0.08 + uSpread * 0.18) * uMotion;
 
     // flowing twist ripples through the shape (not for readable text)
     float flow = (1.0 - uText) * uMotion;
@@ -399,6 +399,8 @@ export function ParticleScene({
     let targetScale = 1;
     let openSmooth = 0.5;
     let spread = 0;
+    let spreadVel = 0;
+    let scaleVel = 0;
     let rotY = 0;
     let rotX = 0;
     let velY = 0;
@@ -497,6 +499,7 @@ export function ParticleScene({
           velX = velY = 0;
           targetScale = 1;
           scale = 1;
+          scaleVel = 0;
         }
       },
       setColor: (hex) => {
@@ -588,28 +591,38 @@ export function ParticleScene({
       // ----- scale from gesture openness
       // ----- open hand = expand, fist = contract (on every screen)
       if (hand.isDetected) {
-        // Raw openness rarely reaches 0 or 1: stretch the useful middle range.
-        const o = Math.min(1, Math.max(0, (hand.openness - 0.15) / 0.65));
-        openSmooth += (o - openSmooth) * Math.min(1, 0.25 * k60);
+        openSmooth += (hand.openness - openSmooth) * Math.min(1, 0.4 * k60);
       } else {
         openSmooth += (0.5 - openSmooth) * Math.min(1, 0.05 * k60);
       }
       const eased = openSmooth * openSmooth * (3 - 2 * openSmooth);
       let targetSpread: number;
       if (isText) {
-        // Text stays readable at rest; only a wide-open hand blows it apart.
-        targetScale = hand.isDetected ? 0.85 + eased * 0.25 : 1;
-        targetSpread = hand.isDetected ? Math.max(0, (openSmooth - 0.6) / 0.4) * 2.2 * motion : 0;
+        // Text stays readable at rest; a fist squeezes it, a wide-open hand blows it apart.
+        targetScale = hand.isDetected ? 0.8 + eased * 0.3 : 1;
+        targetSpread = hand.isDetected ? Math.max(0, (openSmooth - 0.55) / 0.45) * 3 * motion : 0;
       } else if (hand.isDetected) {
-        targetScale = 0.5 + eased * 1.25; // tight ball .. big bloom
-        targetSpread = eased * 0.9 * motion;
+        targetScale = 0.3 + eased * 1.9; // fist: dense little core .. open: huge bloom
+        targetSpread = eased * 3.2 * motion; // particles fly far out from the shape
       } else {
         targetScale = 1.2 + Math.sin(elapsed * 0.9) * 0.05 * motion;
         targetSpread = 0;
       }
-      spread += (targetSpread - spread) * Math.min(1, 0.18 * k60);
       if (currentPattern === 'victoryHeart' && !currentShape) targetScale *= 1 + Math.sin(elapsed * 3.2) * 0.08 * motion;
-      scale += (targetScale - scale) * (transition < 1 ? 0.22 : 0.14) * Math.min(2, k60);
+
+      // Springs, not easing: snapping the hand open makes the cloud burst out and
+      // overshoot a little, closing it pulls everything back in with a bounce.
+      const sdt = Math.min(dt, 1 / 30);
+      const K = 70; // stiffness
+      const D = 10; // damping (under-damped: slight overshoot)
+      scaleVel += ((targetScale - scale) * K - scaleVel * D) * sdt;
+      scale += scaleVel * sdt;
+      spreadVel += ((targetSpread - spread) * K - spreadVel * D) * sdt;
+      spread += spreadVel * sdt;
+      if (spread < 0) {
+        spread = 0;
+        spreadVel = 0;
+      }
 
       // ----- rotation with inertia
       if (!isText) {

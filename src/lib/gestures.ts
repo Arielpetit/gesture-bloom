@@ -43,13 +43,17 @@ export function detectGesture(lm: Landmark[]): GestureType {
   return 'none';
 }
 
-/** 0 = closed fist, 1 = fully open hand. */
+/**
+ * 0 = closed fist, 1 = fully open hand.
+ * Fingertip distance to the wrist, measured in palm lengths (wrist to middle knuckle),
+ * so it does not depend on how far the hand is from the camera.
+ * Open hand ≈ 1.9–2.2 palm lengths, fist ≈ 0.8–1.0.
+ */
 export function handOpenness(lm: Landmark[]): number {
-  const tips = [4, 8, 12, 16, 20];
-  const bases = [2, 5, 9, 13, 17];
+  const palm = dist3(lm[0], lm[9]) + 1e-4;
+  const tips = [8, 12, 16, 20];
   let total = 0;
-  for (let i = 0; i < 5; i++) {
-    total += dist3(lm[tips[i]], lm[0]) / (dist3(lm[bases[i]], lm[0]) + 0.001);
-  }
-  return Math.min(1, Math.max(0, (total / 5 - 1.2) / 1.5));
+  for (const t of tips) total += dist3(lm[t], lm[0]) / palm;
+  const avg = total / tips.length;
+  return Math.min(1, Math.max(0, (avg - 1.05) / 0.75));
 }
