@@ -40,6 +40,9 @@ const UI = {
   storyNav: { en: 'Story navigation', fr: 'Navigation de l’histoire' },
   portraitAlt: { en: 'Portrait of Joys made of glowing particles', fr: 'Portrait de Joys en particules lumineuses' },
   language: { en: 'Language', fr: 'Langue' },
+  // Gentle reassurance if she has not answered the question yet
+  takeTime: { en: 'Hey… take your time ❤️', fr: 'Hé… prends ton temps ❤️' },
+  noRush: { en: 'No rush. I’m right here.', fr: 'Rien ne presse. Je suis là.' },
   // Landing
   landingText: {
     en: 'Shape thousands of glowing particles with your bare hands. Open, close, point and sign — the light follows.',

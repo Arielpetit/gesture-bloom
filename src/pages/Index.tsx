@@ -205,6 +205,12 @@ const haptic = (ms = 18) => {
 };
 
 const DEMO_STEP_MS = 7000;
+// After the big question: how long to wait before reassuring her, how long each line stays,
+// and how many times it may happen (so it never nags).
+const PAUSE_FIRST_MS = 8000;
+const PAUSE_AGAIN_MS = 15000;
+const PAUSE_LINE_MS = 4500;
+const PAUSE_MAX = 2;
 const TRACK_KEY = 'gesture-bloom:track';
 const MUSIC_VOLUME = 0.48;
 
@@ -360,6 +366,39 @@ const Index = () => {
       }
     }
   }, [gestureState, stepIndex, soundOn, hasCompletedAll, sequenceIndex]);
+
+  // "Take your time": if she has not answered the question after a while,
+  // the question softly turns into reassurance, then comes back.
+  const [pausePhase, setPausePhase] = useState<0 | 1 | 2>(0);
+  const onQuestion =
+    stage === 'story' && !customShape && activeStep.id === 'final-narrative' && sequenceIndex === 1;
+  useEffect(() => {
+    setPausePhase(0);
+    if (!onQuestion) return;
+    const timers: number[] = [];
+    let shown = 0;
+    const cycle = (wait: number) => {
+      timers.push(
+        window.setTimeout(() => {
+          setPausePhase(1);
+          timers.push(
+            window.setTimeout(() => {
+              setPausePhase(2);
+              timers.push(
+                window.setTimeout(() => {
+                  setPausePhase(0);
+                  shown++;
+                  if (shown < PAUSE_MAX) cycle(PAUSE_AGAIN_MS);
+                }, PAUSE_LINE_MS)
+              );
+            }, PAUSE_LINE_MS)
+          );
+        }, wait)
+      );
+    };
+    cycle(PAUSE_FIRST_MS);
+    return () => timers.forEach(id => window.clearTimeout(id));
+  }, [onQuestion]);
 
   // Demo mode walks through the story by itself.
   useEffect(() => {
@@ -647,9 +686,13 @@ const Index = () => {
         isImageVisible={portraitShown}
         customText={stage === 'landing'
           ? (window.innerWidth < window.innerHeight ? 'Gesture\nBloom' : 'Gesture Bloom')
-          : typeof activeStep.particleText === 'string'
-            ? activeStep.particleText
-            : (activeStep.particleText[sequenceIndex]?.text || '')}
+          : pausePhase === 1
+            ? t('takeTime')
+            : pausePhase === 2
+              ? t('noRush')
+              : typeof activeStep.particleText === 'string'
+                ? activeStep.particleText
+                : (activeStep.particleText[sequenceIndex]?.text || '')}
         customShape={stage === 'story' ? customShape : null}
         reducedMotion={reducedMotion}
         onReady={handleScene}
