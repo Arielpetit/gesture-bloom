@@ -668,7 +668,7 @@ const Index = () => {
         {activeStep.image && (activeStep.id !== 'final-narrative' || sequenceIndex === 1) && (
           <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center p-6 pb-48 text-center sm:pb-64">
             <div className="mb-8 w-64 overflow-hidden rounded-3xl border border-white/20 bg-white/[0.04] shadow-[0_28px_90px_rgba(0,0,0,0.55)] backdrop-blur-sm sm:w-80 md:w-96">
-              <img src="/portrait.png" alt="Portrait" className="aspect-square w-full object-cover" />
+              <img src="/portrait.webp" alt="Portrait of Joys made of glowing particles" className="aspect-square w-full object-cover object-top" />
             </div>
             {/* Removed overlay text as requested - now only particles will show the text */}
           </div>
