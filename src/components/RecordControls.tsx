@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Circle, ImageDown, Square } from 'lucide-react';
 import type { SceneHandle } from '@/components/ParticleScene';
 import { cn } from '@/lib/utils';
+import { useLang } from '@/lib/i18n';
 
 const CLIP_SECONDS = 10;
 
@@ -37,6 +38,7 @@ interface Props {
 }
 
 export function RecordControls({ scene, audio, className }: Props) {
+  const { t } = useLang();
   const [recording, setRecording] = useState(false);
   const [left, setLeft] = useState(CLIP_SECONDS);
   const recRef = useRef<MediaRecorder | null>(null);
@@ -89,14 +91,14 @@ export function RecordControls({ scene, audio, className }: Props) {
 
   return (
     <div className={cn('flex items-center gap-1.5 sm:gap-2', className)}>
-      <button onClick={screenshot} disabled={!scene} className={btn} aria-label="Save screenshot">
+      <button onClick={screenshot} disabled={!scene} className={btn} aria-label={t('screenshot')}>
         <ImageDown className="h-4 w-4" aria-hidden />
       </button>
       {canRecord && (
         <button
           onClick={recording ? stop : record}
           className={cn(btn, recording && 'border-rose-400/60 text-rose-100')}
-          aria-label={recording ? 'Stop recording' : `Record a ${CLIP_SECONDS} second clip`}
+          aria-label={recording ? t('stopRecording') : t('recordClip', CLIP_SECONDS)}
         >
           {recording ? (
             <>
@@ -106,7 +108,7 @@ export function RecordControls({ scene, audio, className }: Props) {
           ) : (
             <>
               <Circle className="h-4 w-4 fill-rose-500 text-rose-500" aria-hidden />
-              <span className="hidden sm:inline">Clip</span>
+              <span className="hidden sm:inline">{t('clip')}</span>
             </>
           )}
         </button>

@@ -14,6 +14,7 @@ import { BUILT_IN_TRACKS, type Track } from '@/constants/tracks';
 import { shapeFromImage, type ParticleShape } from '@/utils/shapeSampling';
 import { CameraPreview } from '@/components/CameraPreview';
 import { cn } from '@/lib/utils';
+import { useLang, type L, type Lang } from '@/lib/i18n';
 
 type SequenceItem = {
   text: string;
@@ -36,110 +37,164 @@ type StoryStep = {
   autoNext?: boolean;
 };
 
+/** Same as StoryStep, with every visible text in English and French. */
+type RawStep = Omit<StoryStep, 'signName' | 'particleText' | 'guide' | 'prompt'> & {
+  signName?: L;
+  particleText: L | { text: L; delay?: number }[];
+  guide: L;
+  prompt?: L;
+};
+
 const getColor = (id: string) => PARTICLE_COLORS.find(color => color.id === id) ?? PARTICLE_COLORS[0];
 
-const storySteps: StoryStep[] = [
+const STORY: RawStep[] = [
   {
     id: 'intro',
     mode: 'gesture',
     trigger: 'okSign',
-    signName: 'OK Sign',
+    signName: { en: 'OK sign', fr: 'signe OK' },
     signIcon: '👌',
     pattern: 'heart',
     label: 'Start',
-    particleText: 'Free particles',
-    guide: 'Put your hand in front of the camera, then make an OK sign.',
-    prompt: 'Commencer',
+    particleText: { en: 'Free particles', fr: 'Particules libres' },
+    guide: {
+      en: 'Put your hand in front of the camera, then make an OK sign.',
+      fr: 'Place ta main devant la caméra, puis fais le signe OK.',
+    },
+    prompt: { en: 'Start', fr: 'Commencer' },
   },
   {
     id: 'arrival',
     mode: 'gesture',
     trigger: 'peace',
-    signName: 'Peace sign',
+    signName: { en: 'peace sign', fr: 'signe de paix' },
     signIcon: '✌️',
     pattern: 'wordArrival',
     label: '1',
     particleText: [
-      { text: 'Parfois… certaines personnes arrivent dans nos vies sans prévenir.', delay: 9000 },
-      { text: 'Et sans qu’on s’en rende compte… elles commencent à prendre une place importante' }
+      {
+        text: {
+          en: 'Sometimes… some people come into our lives without warning.',
+          fr: 'Parfois… certaines personnes arrivent dans nos vies sans prévenir.',
+        },
+        delay: 9000,
+      },
+      {
+        text: {
+          en: 'And before we even notice… they start to take an important place',
+          fr: 'Et sans qu’on s’en rende compte… elles commencent à prendre une place importante',
+        },
+      },
     ],
-    guide: 'Make a peace sign to reveal the story.',
-    prompt: 'Suivant',
+    guide: { en: 'Make a peace sign to reveal the story.', fr: 'Fais le signe de paix pour découvrir l’histoire.' },
+    prompt: { en: 'Next', fr: 'Suivant' },
   },
   {
     id: 'made-better',
     mode: 'gesture',
     trigger: 'callMe',
-    signName: 'Call me',
+    signName: { en: 'call me sign', fr: 'signe « appelle-moi »' },
     signIcon: '🤙',
     pattern: 'wordMoments',
     label: '2',
-    particleText: 'Tu as rendu beaucoup de moments plus beaux sans même le savoir',
-    guide: 'Make the call me sign.',
-    prompt: 'Suivant',
+    particleText: {
+      en: 'You made so many moments more beautiful without even knowing it',
+      fr: 'Tu as rendu beaucoup de moments plus beaux sans même le savoir',
+    },
+    guide: { en: 'Make the call me sign.', fr: 'Fais le signe « appelle-moi ».' },
+    prompt: { en: 'Next', fr: 'Suivant' },
   },
   {
     id: 'moments',
     mode: 'gesture',
     trigger: 'rock',
-    signName: 'Rock sign',
+    signName: { en: 'rock sign', fr: 'signe rock' },
     signIcon: '🤘',
     pattern: 'wordSimple',
     label: '3',
     particleText: [
-      { text: 'J’aime assez bien les moments avec toi.', delay: 9000 },
-      { text: 'J’aime ton énergie.', delay: 9000 },
-      { text: 'Et surtout… j’aime la personne que tu es' }
+      { text: { en: 'I really like the moments with you.', fr: 'J’aime assez bien les moments avec toi.' }, delay: 9000 },
+      { text: { en: 'I love your energy.', fr: 'J’aime ton énergie.' }, delay: 9000 },
+      { text: { en: 'And above all… I love the person you are', fr: 'Et surtout… j’aime la personne que tu es' } },
     ],
-    guide: 'Make the rock sign.',
-    prompt: 'Suivant',
+    guide: { en: 'Make the rock sign.', fr: 'Fais le signe rock.' },
+    prompt: { en: 'Next', fr: 'Suivant' },
   },
   {
     id: 'simple',
     mode: 'gesture',
     trigger: 'pointing',
-    signName: 'Pointing',
+    signName: { en: 'pointing finger', fr: 'doigt pointé' },
     signIcon: '☝️',
     pattern: 'wordEnergy',
     label: '4',
     particleText: [
-      { text: 'Je pouvais t’offrir quelque chose d’assez classique pour symboliser le moment…', delay: 9000 },
-      { text: 'mais je voulais surtout créer quelque chose qui vienne de moi', delay: 9000 },
-      { text: 'Je ne veux pas être assez long…' }
+      {
+        text: {
+          en: 'I could have given you something fairly classic to mark the moment…',
+          fr: 'Je pouvais t’offrir quelque chose d’assez classique pour symboliser le moment…',
+        },
+        delay: 9000,
+      },
+      {
+        text: {
+          en: 'but above all I wanted to create something that comes from me',
+          fr: 'mais je voulais surtout créer quelque chose qui vienne de moi',
+        },
+        delay: 9000,
+      },
+      { text: { en: 'I don’t want to make this too long…', fr: 'Je ne veux pas être assez long…' } },
     ],
-    guide: 'Point one finger up.',
-    prompt: 'Suite',
+    guide: { en: 'Point one finger up.', fr: 'Pointe un doigt vers le haut.' },
+    prompt: { en: 'Continue', fr: 'Suite' },
   },
   {
     id: 'final-narrative',
     mode: 'gesture',
     trigger: 'middleFinger',
-    signName: 'Middle finger',
+    signName: { en: 'middle finger', fr: 'doigt d’honneur' },
     signIcon: '🖕',
     pattern: 'wordFromMe',
     label: '5',
     particleText: [
-      { text: 'Alors Joys ❤️', delay: 9000 },
-      { text: 'Veux-tu etre ma petite amie ?' }
+      { text: { en: 'So, Joys ❤️', fr: 'Alors Joys ❤️' }, delay: 9000 },
+      { text: { en: 'Will you be my girlfriend?', fr: 'Veux-tu être ma petite amie ?' } },
     ],
-    guide: 'Fais le doigt d’honneur pour commencer le message final.',
-    prompt: 'Question finale',
+    guide: {
+      en: 'Show the middle finger to start the final message.',
+      fr: 'Fais le doigt d’honneur pour commencer le message final.',
+    },
+    prompt: { en: 'Final question', fr: 'Question finale' },
     image: true,
   },
   {
     id: 'victory',
     mode: 'gesture',
     trigger: 'thumbUp',
-    signName: 'Thumbs Up',
+    signName: { en: 'thumbs up', fr: 'pouce levé' },
     signIcon: '👍',
     pattern: 'victoryHeart',
     label: '❤️',
-    particleText: 'JE T’AIME ! ❤️',
-    guide: 'Fais un pouce en l’air pour dire OUI ! ✨',
+    particleText: { en: 'I LOVE YOU! ❤️', fr: 'JE T’AIME ! ❤️' },
+    guide: { en: 'Give a thumbs up to say YES! ✨', fr: 'Fais un pouce en l’air pour dire OUI ! ✨' },
     image: false,
-    prompt: 'OUI !',
+    prompt: { en: 'YES!', fr: 'OUI !' },
   },
 ];
+
+/** The story in one language, in the shape the rest of the page uses. */
+const localizeStory = (lang: Lang): StoryStep[] =>
+  STORY.map(step => ({
+    ...step,
+    signName: step.signName?.[lang],
+    guide: step.guide[lang],
+    prompt: step.prompt?.[lang],
+    particleText: Array.isArray(step.particleText)
+      ? step.particleText.map(part => ({ text: part.text[lang], delay: part.delay }))
+      : step.particleText[lang],
+  }));
+
+const STORY_LENGTH = STORY.length;
 
 const haptic = (ms = 18) => {
   try {
@@ -174,6 +229,8 @@ const colorChoices = [
 ];
 
 const Index = () => {
+  const { lang, setLang, t } = useLang();
+  const storySteps = useMemo(() => localizeStory(lang), [lang]);
   const [stepIndex, setStepIndex] = useState(0);
   const [sequenceIndex, setSequenceIndex] = useState(0);
   const [hasCompletedAll, setHasCompletedAll] = useState(false);
@@ -469,7 +526,7 @@ const Index = () => {
     const track: Track = {
       id: 'custom',
       name: file.name.replace(/\.[^.]+$/, ''),
-      artist: 'From your device',
+      artist: t('yourDevice'),
       src: URL.createObjectURL(file),
     };
     setCustomTrack(track);
@@ -550,7 +607,7 @@ const Index = () => {
 
   const advanceManually = goNext;
 
-  const progress = useMemo(() => ((stepIndex + 1) / storySteps.length) * 100, [stepIndex]);
+  const progress = ((stepIndex + 1) / STORY_LENGTH) * 100;
 
   const handleCustomColorChange = (color: string) => {
     setCustomColor(color);
@@ -600,7 +657,7 @@ const Index = () => {
 
       {dropActive && (
         <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-white/40 bg-black/40 text-sm font-semibold text-white backdrop-blur-sm">
-          Drop the image to turn it into particles
+          {t('dropImage')}
         </div>
       )}
 
@@ -631,23 +688,43 @@ const Index = () => {
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
-                aria-label="Open settings"
+                aria-label={t('openSettings')}
                 className="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 sm:px-4 text-sm font-medium text-white/70 backdrop-blur-md transition hover:border-white/35 hover:text-white"
               >
                 <Palette className="h-4 w-4" />
-                <span className="hidden sm:inline">Settings</span>
+                <span className="hidden sm:inline">{t('settings')}</span>
               </button>
             )}
+
+            <div
+              role="group"
+              aria-label={t('language')}
+              className="pointer-events-auto inline-flex h-11 items-center rounded-full border border-white/15 bg-white/[0.06] p-1 backdrop-blur-md"
+            >
+              {(['en', 'fr'] as const).map(code => (
+                <button
+                  key={code}
+                  onClick={() => setLang(code)}
+                  aria-pressed={lang === code}
+                  className={cn(
+                    'h-9 rounded-full px-2.5 text-xs font-bold uppercase tracking-wider transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-white',
+                    lang === code ? 'bg-white text-black' : 'text-white/60 hover:text-white'
+                  )}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
 
             <RecordControls scene={scene} audio={musicRef.current} />
 
             <button
               onClick={toggleFullscreen}
               className="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-rose-400/40 bg-rose-500/10 px-3.5 sm:px-4 text-sm font-bold text-rose-100 backdrop-blur-md transition hover:border-rose-400/60 hover:bg-rose-500/20 shadow-[0_0_20px_rgba(244,63,94,0.15)]"
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-label={isFullscreen ? t('exitFullscreen') : t('goFullscreen')}
             >
               {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Go Fullscreen'}</span>
+              <span className="hidden whitespace-nowrap lg:inline">{isFullscreen ? t('exitFullscreen') : t('goFullscreen')}</span>
             </button>
 
             <button
@@ -656,20 +733,27 @@ const Index = () => {
                 'pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 sm:px-4 text-sm font-medium text-white/70 backdrop-blur-md transition hover:border-white/35 hover:text-white',
                 soundOn && 'border-rose-300/60 text-rose-100 shadow-[0_0_24px_rgba(251,113,133,0.28)]'
               )}
-              aria-label={soundOn ? 'Stop music' : 'Play music'}
+              aria-label={soundOn ? t('stopMusic') : t('playMusic')}
             >
               <Volume2 className="h-4 w-4" />
               {soundOn ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              <span className="hidden sm:inline">{soundOn ? 'Stop' : 'Play'}</span>
+              <span className="hidden sm:inline">{soundOn ? t('stop') : t('play')}</span>
             </button>
           </div>
         </header>
 
         {activeStep.image && (activeStep.id !== 'final-narrative' || sequenceIndex === 1) && (
           <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center p-6 pb-48 text-center sm:pb-64">
-            <div className="mb-8 w-64 overflow-hidden rounded-3xl border border-white/20 bg-white/[0.04] shadow-[0_28px_90px_rgba(0,0,0,0.55)] backdrop-blur-sm sm:w-80 md:w-96">
-              <img src="/portrait.webp" alt="Portrait of Joys made of glowing particles" className="aspect-square w-full object-cover object-top" />
-            </div>
+            {/* No frame: soft radial fade + screen blend so the dark image background melts into the page */}
+            <img
+              src="/portrait.webp"
+              alt={t('portraitAlt')}
+              className="mb-6 w-72 animate-in fade-in zoom-in-95 duration-1000 mix-blend-screen sm:w-96 md:w-[28rem]"
+              style={{
+                WebkitMaskImage: 'radial-gradient(ellipse 58% 56% at 50% 44%, #000 38%, rgba(0,0,0,0.6) 62%, transparent 100%)',
+                maskImage: 'radial-gradient(ellipse 58% 56% at 50% 44%, #000 38%, rgba(0,0,0,0.6) 62%, transparent 100%)',
+              }}
+            />
             {/* Removed overlay text as requested - now only particles will show the text */}
           </div>
         )}
@@ -686,7 +770,16 @@ const Index = () => {
               </div>
               <div className="rounded-full border border-white/15 bg-black/60 px-6 py-2 backdrop-blur-md">
                 <p className="text-xs font-bold uppercase tracking-[0.3em] text-white/90">
-                  Fais le signe <span className="text-rose-300">{nextStep.signName}</span> pour continuer
+                  {(() => {
+                    const [before, after] = t('showToContinue', '\u0000').split('\u0000');
+                    return (
+                      <>
+                        {before}
+                        <span className="text-rose-300">{nextStep.signName}</span>
+                        {after}
+                      </>
+                    );
+                  })()}
                 </p>
               </div>
             </div>
@@ -694,7 +787,7 @@ const Index = () => {
         )}
 
         <nav
-          aria-label="Story navigation"
+          aria-label={t('storyNav')}
           className={cn(
             "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-black/55 p-1 backdrop-blur-md",
             sidebarOpen && "max-md:hidden md:left-[calc(50%+10.75rem)]"
@@ -703,19 +796,19 @@ const Index = () => {
           <button
             onClick={goPrev}
             disabled={!canGoPrev}
-            aria-label="Previous"
+            aria-label={t('previous')}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-30 disabled:hover:bg-transparent"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden />
           </button>
           <span className="min-w-[4.5rem] text-center text-xs font-semibold tabular-nums text-white/70" aria-live="polite">
-            {stepIndex + 1} / {storySteps.length}
+            {stepIndex + 1} / {STORY_LENGTH}
             {partCount > 1 && <span className="text-white/40"> · {sequenceIndex + 1}/{partCount}</span>}
           </span>
           <button
             onClick={goNext}
             disabled={!canGoNext}
-            aria-label="Next"
+            aria-label={t('next')}
             className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white text-black transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-30 disabled:hover:scale-100"
           >
             <ChevronRight className="h-5 w-5" aria-hidden />
@@ -728,13 +821,13 @@ const Index = () => {
         )}>
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-white/45">Guide</p>
-              <h1 className="mt-1 text-xl font-semibold tracking-normal text-white">Proposal flow</h1>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-white/45">{t('guide')}</p>
+              <h1 className="mt-1 text-xl font-semibold tracking-normal text-white">{t('proposalFlow')}</h1>
             </div>
             <button
               onClick={() => setSidebarOpen(false)}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/12 bg-white/[0.06] text-white/60 transition hover:border-white/30 hover:text-white"
-              aria-label="Close sidebar"
+              aria-label={t('closeSidebar')}
             >
               <Minimize2 className="h-4 w-4 rotate-45" />
             </button>
@@ -743,11 +836,11 @@ const Index = () => {
           <div className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] p-3">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
               <Hand className={cn('h-4 w-4', gestureState.isDetected ? 'text-emerald-200' : 'text-white/45')} />
-              Sign to make now
+              {t('signNow')}
             </div>
             <p className="text-sm leading-relaxed text-white/68">
               <span className="mr-2 text-base">{activeStep.signIcon ?? '✨'}</span>
-              {activeStep.signName ?? 'Final moment'}
+              {activeStep.signName ?? t('finalMoment')}
             </p>
             <p className="mt-2 text-xs leading-relaxed text-white/45">{activeStep.guide}</p>
           </div>
@@ -768,7 +861,7 @@ const Index = () => {
                     {step.signIcon ? `${step.signIcon} ${step.signName}` : step.label}
                   </span>
                   <span className="text-[10px] uppercase tracking-[0.18em]">
-                    {stepIndex === index ? 'Now' : 'Next'}
+                    {stepIndex === index ? t('now') : t('next')}
                   </span>
                 </div>
                 <p className="mt-1 text-xs leading-snug">
@@ -793,7 +886,7 @@ const Index = () => {
           <div className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] p-3">
             <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
               <Palette className="h-4 w-4" />
-              Particle color
+              {t('particleColor')}
             </div>
             <div className="mb-3 flex flex-wrap gap-2">
               {colorChoices.map(color => (
@@ -813,7 +906,7 @@ const Index = () => {
               ))}
             </div>
             <label className="flex items-center justify-between gap-3 text-xs text-white/60">
-              Custom
+              {t('custom')}
               <input
                 type="color"
                 value={customColor}
@@ -827,12 +920,12 @@ const Index = () => {
             {isDemo ? (
               <>
                 <Play className="h-4 w-4" />
-                Demo mode: a virtual hand is playing
+                {t('demoMode')}
               </>
             ) : isLoading ? (
               <>
                 <Camera className="h-4 w-4 animate-pulse" />
-                Preparing camera...
+                {t('preparingCamera')}
               </>
             ) : error ? (
               <>
@@ -844,18 +937,18 @@ const Index = () => {
                 <Hand className={cn('h-4 w-4', gestureState.isDetected ? 'text-emerald-200' : 'text-white/35')} />
                 {canAdvance
                   ? isWaiting
-                    ? `Camera ready: ${activeStep.signName}`
+                    ? t('cameraReady', activeStep.signName)
                     : activeStep.guide
                   : activeStep.mode === 'final'
-                    ? 'Final question'
-                    : 'Waiting'}
+                    ? t('finalQuestion')
+                    : t('waiting')}
               </>
             )}
           </div>
 
           <div className="mb-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white/58">
-            Detected: <span className={cn('font-semibold', gestureState.isDetected ? 'text-emerald-200' : 'text-white/40')}>
-              {gestureState.isDetected ? gestureState.gesture : 'no hand'}
+            {t('detected')}: <span className={cn('font-semibold', gestureState.isDetected ? 'text-emerald-200' : 'text-white/40')}>
+              {gestureState.isDetected ? gestureState.gesture : t('noHand')}
             </span>
           </div>
 
@@ -864,7 +957,7 @@ const Index = () => {
             className="mb-3 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-white/12 bg-white/[0.06] px-4 text-xs font-semibold text-white/70 transition hover:border-white/30 hover:text-white"
           >
             {trackingMode === 'camera' ? <RotateCcw className="h-4 w-4" /> : <Video className="h-4 w-4" />}
-            {trackingMode === 'camera' ? 'Restart camera' : 'Switch to camera'}
+            {trackingMode === 'camera' ? t('restartCamera') : t('switchToCamera')}
           </button>
 
           {activeStep.mode !== 'final' && (
@@ -873,7 +966,7 @@ const Index = () => {
               className="pointer-events-auto inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-white/16 bg-white px-5 py-3 text-sm font-semibold text-black shadow-[0_14px_50px_rgba(255,255,255,0.18)] transition hover:scale-[1.01] active:scale-[0.98]"
             >
               {stepIndex === 0 ? <ThumbsUp className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-              {activeStep.prompt ?? 'Continuer'}
+              {activeStep.prompt ?? t('continue')}
             </button>
           )}
         </aside>

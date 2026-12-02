@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Check, FolderOpen, Music } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Track } from '@/constants/tracks';
+import { useLang } from '@/lib/i18n';
 
 interface Props {
   tracks: Track[];
@@ -13,16 +14,17 @@ interface Props {
 }
 
 export function MusicPicker({ tracks, selectedId, playing, onSelect, onFile }: Props) {
+  const { t } = useLang();
   const fileRef = useRef<HTMLInputElement>(null);
 
   return (
     <div className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] p-3">
       <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
         <Music className="h-4 w-4" aria-hidden />
-        Music
+        {t('music')}
       </div>
 
-      <div role="radiogroup" aria-label="Choose music" className="space-y-1.5">
+      <div role="radiogroup" aria-label={t('chooseMusic')} className="space-y-1.5">
         {tracks.map(track => {
           const active = track.id === selectedId;
           return (
@@ -55,7 +57,7 @@ export function MusicPicker({ tracks, selectedId, playing, onSelect, onFile }: P
                 ) : null}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{track.name}</span>
+                <span className="block truncate text-sm font-medium">{track.id === 'ours' ? t('ourSong') : track.name}</span>
                 {track.artist && <span className="block truncate text-[11px] text-white/45">{track.artist}</span>}
               </span>
             </button>
@@ -69,7 +71,7 @@ export function MusicPicker({ tracks, selectedId, playing, onSelect, onFile }: P
         className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 px-3 py-2.5 text-xs text-white/65 transition hover:border-white/40 hover:text-white"
       >
         <FolderOpen className="h-4 w-4" aria-hidden />
-        Choose a song from your device
+        {t('fromDevice')}
       </button>
       <input
         ref={fileRef}

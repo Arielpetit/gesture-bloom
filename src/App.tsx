@@ -1,5 +1,10 @@
 import Index from './pages/Index';
+import { LangProvider } from './lib/i18n';
 
-const App = () => <Index />;
+const App = () => (
+  <LangProvider>
+    <Index />
+  </LangProvider>
+);
 
 export default App;

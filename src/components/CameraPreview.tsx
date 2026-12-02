@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, MutableRefObject } from 'react';
 import { Video, VideoOff } from 'lucide-react';
 import type { HandSnapshot } from '@/components/ParticleScene';
+import { useLang } from '@/lib/i18n';
 
 interface Props {
   videoRef: MutableRefObject<HTMLVideoElement | null>;
@@ -21,6 +22,7 @@ const H = 120;
 
 /** Small mirrored camera feed with the hand skeleton. Draws at ~20fps, only while visible. */
 export function CameraPreview({ videoRef, handRef }: Props) {
+  const { t } = useLang();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [open, setOpen] = useState(() => !window.matchMedia('(pointer: coarse)').matches);
 
@@ -81,7 +83,7 @@ export function CameraPreview({ videoRef, handRef }: Props) {
       )}
       <button
         onClick={() => setOpen(o => !o)}
-        aria-label={open ? 'Hide camera preview' : 'Show camera preview'}
+        aria-label={open ? t('hidePreview') : t('showPreview')}
         className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-white/70 backdrop-blur-md transition hover:border-white/35 hover:text-white"
       >
         {open ? <VideoOff className="h-4 w-4" /> : <Video className="h-4 w-4" />}

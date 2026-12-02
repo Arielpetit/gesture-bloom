@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GestureType } from '@/types/particle';
+import { useLang } from '@/lib/i18n';
 
 const LABELS: Record<GestureType, { icon: string; name: string }> = {
   none: { icon: '', name: '' },
@@ -27,6 +28,7 @@ interface Props {
  * and hints when the hand has been out of view for a while.
  */
 export function GestureFeedback({ gesture, isDetected, watching }: Props) {
+  const { t } = useLang();
   const [shown, setShown] = useState<GestureType>('none');
   const [pulseKey, setPulseKey] = useState(0);
   const [lost, setLost] = useState(false);
@@ -56,7 +58,7 @@ export function GestureFeedback({ gesture, isDetected, watching }: Props) {
   return (
     <>
       <div role="status" aria-live="polite" className="sr-only">
-        {shown !== 'none' ? `Gesture recognised: ${label.name}` : lost ? 'Hand not visible' : ''}
+        {shown !== 'none' ? t('recognised', label.name) : lost ? t('handNotVisible') : ''}
       </div>
 
       {shown !== 'none' && (
@@ -81,7 +83,7 @@ export function GestureFeedback({ gesture, isDetected, watching }: Props) {
           className="pointer-events-none fixed left-1/2 top-20 z-40 -translate-x-1/2 animate-in fade-in duration-700"
         >
           <div className="rounded-full border border-white/15 bg-black/55 px-4 py-2 text-xs text-white/75 backdrop-blur-md">
-            ✋ Show your hand to the camera
+            {t('showHand')}
           </div>
         </div>
       )}
