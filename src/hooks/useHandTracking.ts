@@ -78,6 +78,8 @@ export function useHandTracking(mode: TrackingMode) {
   const handsRef = useRef<MpHands | null>(null);
   const cameraRef = useRef<MpCamera | null>(null);
   const runIdRef = useRef(0);
+  const framesRef = useRef(0);
+  const watchdogRef = useRef<number>();
 
   const emit = useCallback((sm: Landmark[], openness: number, gesture: GestureType) => {
     const last = lastEmitRef.current;
@@ -103,6 +105,7 @@ export function useHandTracking(mode: TrackingMode) {
   }, []);
 
   const onResults = useCallback((results: { multiHandLandmarks?: Landmark[][] }) => {
+    framesRef.current++;
     const raw = results.multiHandLandmarks?.[0];
 
     if (raw && raw.length >= 21) {
@@ -144,6 +147,7 @@ export function useHandTracking(mode: TrackingMode) {
 
   const cleanup = useCallback(() => {
     runIdRef.current++;
+    window.clearTimeout(watchdogRef.current);
     try { cameraRef.current?.stop(); } catch { /* already stopped */ }
     cameraRef.current = null;
     try { handsRef.current?.close(); } catch { /* already closed */ }
@@ -177,16 +181,25 @@ export function useHandTracking(mode: TrackingMode) {
       hands.setOptions({
         maxNumHands: 1,
         modelComplexity: IS_MOBILE ? 0 : 1,
-        minDetectionConfidence: 0.6,
-        minTrackingConfidence: 0.6,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5,
         selfieMode: true,
       });
       hands.onResults(onResults);
       handsRef.current = hands;
+      framesRef.current = 0;
+      // Load the model now, so a failure shows a clear message instead of silence.
+      try {
+        await hands.initialize();
+      } catch {
+        throw new Error('Hand tracking could not load. Check your connection and reload the page.');
+      }
+      if (runId !== runIdRef.current) return;
 
       const video = document.createElement('video');
       video.setAttribute('playsinline', '');
       video.muted = true;
+      video.autoplay = true;
       video.style.display = 'none';
       document.body.appendChild(video);
       videoRef.current = video;
@@ -206,7 +219,14 @@ export function useHandTracking(mode: TrackingMode) {
       });
       cameraRef.current = camera;
       await camera.start();
-      if (runId === runIdRef.current) setIsLoading(false);
+      if (runId !== runIdRef.current) return;
+      setIsLoading(false);
+      // If the camera opened but no frame was ever analysed, say so instead of failing silently.
+      watchdogRef.current = window.setTimeout(() => {
+        if (runId === runIdRef.current && framesRef.current === 0) {
+          setError('The camera opened but no video is reaching the hand tracker. Close other apps using the camera, then tap Restart camera.');
+        }
+      }, 8000);
     } catch (err) {
       if (runId !== runIdRef.current) return;
       const e = err as Error;

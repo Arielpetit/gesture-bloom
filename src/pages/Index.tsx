@@ -15,12 +15,6 @@ import { shapeFromImage, type ParticleShape } from '@/utils/shapeSampling';
 import { CameraPreview } from '@/components/CameraPreview';
 import { cn } from '@/lib/utils';
 
-declare global {
-  interface Window {
-    webkitAudioContext?: typeof AudioContext;
-  }
-}
-
 type SequenceItem = {
   text: string;
   delay?: number; // duration to show this text in ms
@@ -125,7 +119,7 @@ const storySteps: StoryStep[] = [
     pattern: 'wordFromMe',
     label: '5',
     particleText: [
-      { text: 'Alors Marylin ❤️', delay: 9000 },
+      { text: 'Alors Joys ❤️', delay: 9000 },
       { text: 'Veux-tu etre ma petite amie ?' }
     ],
     guide: 'Fais le doigt d’honneur pour commencer le message final.',
@@ -167,19 +161,7 @@ const savedTrackId = () => {
   }
 };
 
-/** Fade an element's volume to `to` over `ms`, then resolve. */
-const fadeVolume = (el: HTMLAudioElement, to: number, ms: number) =>
-  new Promise<void>(resolve => {
-    const from = el.volume;
-    const start = performance.now();
-    const step = (now: number) => {
-      const k = Math.min(1, (now - start) / ms);
-      el.volume = from + (to - from) * k;
-      if (k < 1) requestAnimationFrame(step);
-      else resolve();
-    };
-    requestAnimationFrame(step);
-  });
+
 
 const colorChoices = [
   getColor('white'),
@@ -211,8 +193,10 @@ const Index = () => {
   const isDemo = trackingMode === 'demo';
   const gestureBufferRef = useRef<GestureType[]>([]);
   const lastAdvanceRef = useRef(0);
-  const audioRef = useRef<AudioContext | null>(null);
   const musicRef = useRef<HTMLAudioElement | null>(null);
+  const playerRef = useRef<HTMLAudioElement | null>(null);
+  const fadeIdRef = useRef(0);
+  const switchIdRef = useRef(0);
   const [customTrack, setCustomTrack] = useState<Track | null>(null);
   const tracks = useMemo(() => (customTrack ? [...BUILT_IN_TRACKS, customTrack] : BUILT_IN_TRACKS), [customTrack]);
   const [trackId, setTrackId] = useState(
@@ -220,8 +204,6 @@ const Index = () => {
   );
   // Read inside startSound, which effects capture once: a ref always has the latest pick.
   const trackSrcRef = useRef(BUILT_IN_TRACKS.find(t => t.id === trackId)?.src ?? BUILT_IN_TRACKS[0].src);
-  const oscillatorRef = useRef<OscillatorNode | null>(null);
-  const gainRef = useRef<GainNode | null>(null);
 
   const activeStep = storySteps[stepIndex];
   const canAdvance = activeStep.mode === 'gesture' && stepIndex < storySteps.length - 1;
@@ -389,76 +371,71 @@ const Index = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [stage, customShape]);
 
+  // ONE audio element for the whole app: two songs can never play at once.
+  const getPlayer = () => {
+    if (!playerRef.current) {
+      const p = new Audio();
+      p.loop = true;
+      p.preload = 'auto';
+      playerRef.current = p;
+      musicRef.current = p;
+    }
+    return playerRef.current;
+  };
+
+  /** Fade the player's volume. A newer fade cancels an older one. */
+  const fadeTo = (to: number, ms: number) =>
+    new Promise<void>(resolve => {
+      const p = getPlayer();
+      const id = ++fadeIdRef.current;
+      const from = p.volume;
+      const start = performance.now();
+      const step = (now: number) => {
+        if (fadeIdRef.current !== id) return resolve();
+        const k = Math.min(1, (now - start) / ms);
+        p.volume = Math.min(1, Math.max(0, from + (to - from) * k));
+        if (k < 1) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+
+  const loadTrack = (p: HTMLAudioElement, src: string) => {
+    if (p.dataset.src !== src) {
+      p.src = src;
+      p.dataset.src = src;
+    }
+  };
+
   useEffect(() => {
     return () => {
-      musicRef.current?.pause();
-      try {
-        oscillatorRef.current?.stop();
-      } catch {
-      /* already stopped or unsupported */
-    }
-      audioRef.current?.close();
+      playerRef.current?.pause();
     };
   }, []);
 
   const stopSound = () => {
-    musicRef.current?.pause();
-    musicRef.current = null;
-
-    try {
-      oscillatorRef.current?.stop();
-    } catch {
-      /* already stopped or unsupported */
-    }
-
-    oscillatorRef.current = null;
-    gainRef.current = null;
-    void audioRef.current?.close();
-    audioRef.current = null;
+    const p = playerRef.current;
+    ++fadeIdRef.current;
+    ++switchIdRef.current;
+    p?.pause();
     setSoundOn(false);
   };
 
   const startSound = async () => {
-    if (soundOn) return;
-
+    const p = getPlayer();
+    // `paused` turns false the moment play() is called, so repeat calls
+    // (gesture effect, buttons, keys) while it is starting are ignored.
+    if (!p.paused) return;
+    loadTrack(p, trackSrcRef.current);
+    p.volume = 0;
     try {
-      const music = new Audio(trackSrcRef.current);
-      music.loop = true;
-      music.volume = 0;
-      await music.play();
-      void fadeVolume(music, MUSIC_VOLUME, 600);
-      musicRef.current = music;
+      await p.play();
       setSoundOn(true);
-      return;
+      void fadeTo(MUSIC_VOLUME, 600);
     } catch {
-      /* already stopped or unsupported */
+      // Autoplay blocked or file missing: stay silent, the Play button retries.
+      setSoundOn(false);
     }
-
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-
-    const audio = new AudioContextClass();
-    const gain = audio.createGain();
-    const oscillator = audio.createOscillator();
-
-    oscillator.type = 'sine';
-    oscillator.frequency.value = 196;
-    gain.gain.value = 0.0001;
-
-    oscillator.connect(gain);
-    gain.connect(audio.destination);
-    oscillator.start();
-
-    const now = audio.currentTime;
-    gain.gain.exponentialRampToValueAtTime(0.025, now + 2);
-    oscillator.frequency.setValueAtTime(196, now);
-    oscillator.frequency.exponentialRampToValueAtTime(246.94, now + 8);
-    oscillator.frequency.exponentialRampToValueAtTime(220, now + 14);
-
-    audioRef.current = audio;
-    oscillatorRef.current = oscillator;
-    gainRef.current = gain;
-    setSoundOn(true);
   };
 
   const selectTrack = async (track: Track) => {
@@ -472,20 +449,17 @@ const Index = () => {
       }
     }
 
-    const current = musicRef.current;
-    if (!current || !soundOn) return;
-    // Crossfade: fade the old song out, then bring the new one in.
-    await fadeVolume(current, 0, 400);
-    current.pause();
-    const next = new Audio(track.src);
-    next.loop = true;
-    next.volume = 0;
+    const p = playerRef.current;
+    if (!p || p.paused) return; // not playing: the new song starts with Play
+    // Crossfade on the same element: fade out, swap source, fade in.
+    const id = ++switchIdRef.current;
+    await fadeTo(0, 350);
+    if (switchIdRef.current !== id) return;
+    loadTrack(p, track.src);
     try {
-      await next.play();
-      musicRef.current = next;
-      void fadeVolume(next, MUSIC_VOLUME, 600);
+      await p.play();
+      if (switchIdRef.current === id) void fadeTo(MUSIC_VOLUME, 600);
     } catch {
-      musicRef.current = null;
       setSoundOn(false);
     }
   };
@@ -499,9 +473,11 @@ const Index = () => {
       src: URL.createObjectURL(file),
     };
     setCustomTrack(track);
-    void selectTrack(track).then(() => {
-      if (!soundOn) void startSound();
-    });
+    trackSrcRef.current = track.src;
+    setTrackId(track.id);
+    const p = playerRef.current;
+    if (p && !p.paused) void selectTrack(track);
+    else void startSound();
   };
 
   const toggleSound = () => {
