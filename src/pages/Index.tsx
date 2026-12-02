@@ -626,6 +626,14 @@ const Index = () => {
     return true;
   }, [activeStep.particleText, sequenceIndex]);
 
+  // The portrait only appears with the last sentence of its screen ("Will you be my girlfriend?").
+  // Until then the text stays centred instead of making room for it.
+  const portraitShown =
+    stage === 'story' &&
+    !customShape &&
+    !!activeStep.image &&
+    (activeStep.id !== 'final-narrative' || sequenceIndex === 1);
+
   const nextStep = stepIndex < storySteps.length - 1 ? storySteps[stepIndex + 1] : null;
 
   return (
@@ -636,7 +644,7 @@ const Index = () => {
         gestureState={gestureState}
         handRef={handRef}
         particleCount={particleCount}
-        isImageVisible={stage === 'story' && !!activeStep.image}
+        isImageVisible={portraitShown}
         customText={stage === 'landing'
           ? (window.innerWidth < window.innerHeight ? 'Gesture\nBloom' : 'Gesture Bloom')
           : typeof activeStep.particleText === 'string'
@@ -742,7 +750,7 @@ const Index = () => {
           </div>
         </header>
 
-        {activeStep.image && (activeStep.id !== 'final-narrative' || sequenceIndex === 1) && (
+        {portraitShown && (
           <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center p-6 pb-48 text-center sm:pb-64">
             {/* No frame: soft radial fade + screen blend so the dark image background melts into the page */}
             <img
