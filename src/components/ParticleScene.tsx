@@ -88,6 +88,7 @@ const VERT = /* glsl */ `
   uniform float uTime;
   uniform float uT;
   uniform float uScale;
+  uniform float uSpread;
   uniform float uSize;
   uniform float uPx;
   uniform float uVib;
@@ -125,6 +126,8 @@ const VERT = /* glsl */ `
     p.xy += vec2(cos(ang), sin(ang)) * 0.8 * act * (1.0 - a) * uMotion;
 
     p *= uScale;
+    // Open hand: particles bloom outward from their place. Fist: they hug the shape.
+    p += normalize(dir + 1e-4) * uSpread * (0.4 + aSeed.w * 1.6);
 
     // ---- always-alive organic motion
     float t = uTime;
@@ -291,6 +294,7 @@ export function ParticleScene({
       uTime: { value: 0 },
       uT: { value: 0.3 }, // start scattered: the first shape assembles itself
       uScale: { value: 1 },
+      uSpread: { value: 0 },
       uSize: { value: 0.085 },
       uPx: { value: 600 },
       uVib: { value: 0.03 },
@@ -393,6 +397,8 @@ export function ParticleScene({
     let transition = 0.3;
     let scale = 1;
     let targetScale = 1;
+    let openSmooth = 0.5;
+    let spread = 0;
     let rotY = 0;
     let rotX = 0;
     let velY = 0;
@@ -580,9 +586,28 @@ export function ParticleScene({
       if (transition < 1) transition = Math.min(1, transition + dt / TRANSITION_SECONDS);
 
       // ----- scale from gesture openness
-      if (isText) targetScale = 1;
-      else if (hand.isDetected) targetScale = 0.9 + hand.openness * 1.35;
-      else targetScale = 1.2 + Math.sin(elapsed * 0.9) * 0.05 * motion;
+      // ----- open hand = expand, fist = contract (on every screen)
+      if (hand.isDetected) {
+        // Raw openness rarely reaches 0 or 1: stretch the useful middle range.
+        const o = Math.min(1, Math.max(0, (hand.openness - 0.15) / 0.65));
+        openSmooth += (o - openSmooth) * Math.min(1, 0.25 * k60);
+      } else {
+        openSmooth += (0.5 - openSmooth) * Math.min(1, 0.05 * k60);
+      }
+      const eased = openSmooth * openSmooth * (3 - 2 * openSmooth);
+      let targetSpread: number;
+      if (isText) {
+        // Text stays readable at rest; only a wide-open hand blows it apart.
+        targetScale = hand.isDetected ? 0.85 + eased * 0.25 : 1;
+        targetSpread = hand.isDetected ? Math.max(0, (openSmooth - 0.6) / 0.4) * 2.2 * motion : 0;
+      } else if (hand.isDetected) {
+        targetScale = 0.5 + eased * 1.25; // tight ball .. big bloom
+        targetSpread = eased * 0.9 * motion;
+      } else {
+        targetScale = 1.2 + Math.sin(elapsed * 0.9) * 0.05 * motion;
+        targetSpread = 0;
+      }
+      spread += (targetSpread - spread) * Math.min(1, 0.18 * k60);
       if (currentPattern === 'victoryHeart' && !currentShape) targetScale *= 1 + Math.sin(elapsed * 3.2) * 0.08 * motion;
       scale += (targetScale - scale) * (transition < 1 ? 0.22 : 0.14) * Math.min(2, k60);
 
@@ -610,6 +635,7 @@ export function ParticleScene({
       uniforms.uTime.value = elapsed;
       uniforms.uT.value = transition;
       uniforms.uScale.value = scale;
+      uniforms.uSpread.value = spread;
       uniforms.uMotion.value += (motion - uniforms.uMotion.value) * 0.1;
       uniforms.uText.value += ((isText ? 1 : 0) - uniforms.uText.value) * 0.15;
       uniforms.uImgMix.value += (imgTarget - uniforms.uImgMix.value) * Math.min(1, 0.06 * k60);
