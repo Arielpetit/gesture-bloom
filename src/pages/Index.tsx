@@ -260,6 +260,9 @@ const Index = () => {
   const playerRef = useRef<HTMLAudioElement | null>(null);
   const fadeIdRef = useRef(0);
   const switchIdRef = useRef(0);
+  /** True while the music should be playing (started and not stopped by the user). */
+  const wantMusicRef = useRef(false);
+  const retryRef = useRef(0);
   const [customTrack, setCustomTrack] = useState<Track | null>(null);
   const tracks = useMemo(() => (customTrack ? [...BUILT_IN_TRACKS, customTrack] : BUILT_IN_TRACKS), [customTrack]);
   const [trackId, setTrackId] = useState(
@@ -473,6 +476,37 @@ const Index = () => {
       const p = new Audio();
       p.loop = true;
       p.preload = 'auto';
+      // A flaky connection can cut the song download halfway: the player then
+      // goes silent while the button still says "Stop". Retry a few times,
+      // resuming where it stopped, then give up and show "Play" again.
+      p.addEventListener('error', () => {
+        if (!wantMusicRef.current || !p.dataset.src) return;
+        const attempt = ++retryRef.current;
+        if (attempt > 4) {
+          wantMusicRef.current = false;
+          setSoundOn(false);
+          return;
+        }
+        const resumeAt = p.currentTime;
+        const src = p.dataset.src;
+        window.setTimeout(() => {
+          if (!wantMusicRef.current || p.dataset.src !== src) return;
+          p.src = src;
+          p.addEventListener('loadedmetadata', () => {
+            if (resumeAt > 0 && Number.isFinite(p.duration)) p.currentTime = Math.min(resumeAt, p.duration - 1);
+          }, { once: true });
+          p.play().catch(() => {
+            /* another 'error' event follows and schedules the next try */
+          });
+        }, 1500 * attempt);
+      });
+      p.addEventListener('playing', () => {
+        retryRef.current = 0;
+        if (wantMusicRef.current) {
+          setSoundOn(true);
+          if (p.volume < MUSIC_VOLUME) void fadeTo(MUSIC_VOLUME, 600);
+        }
+      });
       playerRef.current = p;
       musicRef.current = p;
     }
@@ -497,7 +531,8 @@ const Index = () => {
     });
 
   const loadTrack = (p: HTMLAudioElement, src: string) => {
-    if (p.dataset.src !== src) {
+    // Also reload when an earlier download failed, so pressing Play retries it.
+    if (p.dataset.src !== src || p.error) {
       p.src = src;
       p.dataset.src = src;
     }
@@ -511,6 +546,7 @@ const Index = () => {
 
   const stopSound = () => {
     const p = playerRef.current;
+    wantMusicRef.current = false;
     ++fadeIdRef.current;
     ++switchIdRef.current;
     p?.pause();
@@ -524,12 +560,16 @@ const Index = () => {
     if (!p.paused) return;
     loadTrack(p, trackSrcRef.current);
     p.volume = 0;
+    wantMusicRef.current = true;
+    retryRef.current = 0;
     try {
       await p.play();
       setSoundOn(true);
       void fadeTo(MUSIC_VOLUME, 600);
-    } catch {
-      // Autoplay blocked or file missing: stay silent, the Play button retries.
+    } catch (err) {
+      // Autoplay blocked: stay silent, the Play button retries.
+      // Network failure: the player's 'error' handler retries on its own.
+      if ((err as DOMException)?.name === 'NotAllowedError') wantMusicRef.current = false;
       setSoundOn(false);
     }
   };
