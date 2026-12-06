@@ -15,7 +15,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => ![SHELL, STATIC].includes(k)).map((k) => caches.delete(k))))
+      // Songs saved by the page (src/lib/songCache.ts) live in "music-*" caches: keep them.
+      .then((keys) => Promise.all(keys.filter((k) => ![SHELL, STATIC].includes(k) && !k.startsWith('music-')).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

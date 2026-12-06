@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, Hand, Maximize2, Minimize2, Palette, Pause, Play, RotateCcw, Sparkles, ThumbsUp, Video, Volume2 } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Hand, Loader2, Maximize2, Minimize2, Palette, Pause, Play, RotateCcw, Sparkles, ThumbsUp, Video, Volume2 } from 'lucide-react';
 import { PatternType, GestureType, ParticleColor } from '@/types/particle';
 import { PARTICLE_COLORS } from '@/constants/patterns';
 import { useHandTracking, type TrackingMode } from '@/hooks/useHandTracking';
@@ -10,6 +10,7 @@ import { GestureFeedback } from '@/components/GestureFeedback';
 import { RecordControls } from '@/components/RecordControls';
 import { CreatePanel } from '@/components/CreatePanel';
 import { MusicPicker } from '@/components/MusicPicker';
+import { getSongUrl, peekSongUrl, preloadSongs } from '@/lib/songCache';
 import { BUILT_IN_TRACKS, type Track } from '@/constants/tracks';
 import { shapeFromImage, type ParticleShape } from '@/utils/shapeSampling';
 import { CameraPreview } from '@/components/CameraPreview';
@@ -213,6 +214,9 @@ const PAUSE_LINE_MS = 4500;
 const PAUSE_MAX = 2;
 const TRACK_KEY = 'gesture-bloom:track';
 const MUSIC_VOLUME = 0.48;
+/** 0.05 s of silence, used to unlock audio before the song has been saved. */
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
 
 const savedTrackId = () => {
   try {
@@ -262,7 +266,8 @@ const Index = () => {
   const switchIdRef = useRef(0);
   /** True while the music should be playing (started and not stopped by the user). */
   const wantMusicRef = useRef(false);
-  const retryRef = useRef(0);
+  const startingRef = useRef(false);
+  const [musicLoading, setMusicLoading] = useState(false);
   const [customTrack, setCustomTrack] = useState<Track | null>(null);
   const tracks = useMemo(() => (customTrack ? [...BUILT_IN_TRACKS, customTrack] : BUILT_IN_TRACKS), [customTrack]);
   const [trackId, setTrackId] = useState(
@@ -476,32 +481,7 @@ const Index = () => {
       const p = new Audio();
       p.loop = true;
       p.preload = 'auto';
-      // A flaky connection can cut the song download halfway: the player then
-      // goes silent while the button still says "Stop". Retry a few times,
-      // resuming where it stopped, then give up and show "Play" again.
-      p.addEventListener('error', () => {
-        if (!wantMusicRef.current || !p.dataset.src) return;
-        const attempt = ++retryRef.current;
-        if (attempt > 4) {
-          wantMusicRef.current = false;
-          setSoundOn(false);
-          return;
-        }
-        const resumeAt = p.currentTime;
-        const src = p.dataset.src;
-        window.setTimeout(() => {
-          if (!wantMusicRef.current || p.dataset.src !== src) return;
-          p.src = src;
-          p.addEventListener('loadedmetadata', () => {
-            if (resumeAt > 0 && Number.isFinite(p.duration)) p.currentTime = Math.min(resumeAt, p.duration - 1);
-          }, { once: true });
-          p.play().catch(() => {
-            /* another 'error' event follows and schedules the next try */
-          });
-        }, 1500 * attempt);
-      });
       p.addEventListener('playing', () => {
-        retryRef.current = 0;
         if (wantMusicRef.current) {
           setSoundOn(true);
           if (p.volume < MUSIC_VOLUME) void fadeTo(MUSIC_VOLUME, 600);
@@ -530,15 +510,19 @@ const Index = () => {
       requestAnimationFrame(step);
     });
 
-  const loadTrack = (p: HTMLAudioElement, src: string) => {
-    // Also reload when an earlier download failed, so pressing Play retries it.
+  /** Point the player at the song's local copy (downloaded once, then kept on the device). */
+  const loadTrack = async (p: HTMLAudioElement, src: string) => {
+    const url = await getSongUrl(src);
     if (p.dataset.src !== src || p.error) {
-      p.src = src;
+      p.src = url;
       p.dataset.src = src;
     }
   };
 
   useEffect(() => {
+    // Save the chosen song first, then the others, so the story works offline afterwards.
+    const first = trackSrcRef.current;
+    void preloadSongs([first, ...BUILT_IN_TRACKS.map(t => t.src).filter(src => src !== first)]);
     return () => {
       playerRef.current?.pause();
     };
@@ -557,20 +541,31 @@ const Index = () => {
     const p = getPlayer();
     // `paused` turns false the moment play() is called, so repeat calls
     // (gesture effect, buttons, keys) while it is starting are ignored.
-    if (!p.paused) return;
-    loadTrack(p, trackSrcRef.current);
-    p.volume = 0;
+    if (!p.paused || startingRef.current) return;
+    startingRef.current = true;
     wantMusicRef.current = true;
-    retryRef.current = 0;
     try {
+      // Only the very first time on a device can this wait for a download.
+      if (!peekSongUrl(trackSrcRef.current)) setMusicLoading(true);
+      let src = trackSrcRef.current;
+      await loadTrack(p, src);
+      while (src !== trackSrcRef.current) {
+        // Another song was picked while this one was loading.
+        src = trackSrcRef.current;
+        await loadTrack(p, src);
+      }
+      if (!wantMusicRef.current) return; // stopped while loading
+      p.volume = 0;
       await p.play();
       setSoundOn(true);
       void fadeTo(MUSIC_VOLUME, 600);
-    } catch (err) {
-      // Autoplay blocked: stay silent, the Play button retries.
-      // Network failure: the player's 'error' handler retries on its own.
-      if ((err as DOMException)?.name === 'NotAllowedError') wantMusicRef.current = false;
+    } catch {
+      // Autoplay blocked or download failed: stay silent, the Play button retries.
+      wantMusicRef.current = false;
       setSoundOn(false);
+    } finally {
+      startingRef.current = false;
+      setMusicLoading(false);
     }
   };
 
@@ -586,13 +581,18 @@ const Index = () => {
     }
 
     const p = playerRef.current;
+    const loading = getSongUrl(track.src); // start saving it right away
+    loading.catch(() => {
+      /* reported when it is played */
+    });
     if (!p || p.paused) return; // not playing: the new song starts with Play
     // Crossfade on the same element: fade out, swap source, fade in.
     const id = ++switchIdRef.current;
     await fadeTo(0, 350);
     if (switchIdRef.current !== id) return;
-    loadTrack(p, track.src);
     try {
+      await loadTrack(p, track.src);
+      if (switchIdRef.current !== id) return;
       await p.play();
       if (switchIdRef.current === id) void fadeTo(MUSIC_VOLUME, 600);
     } catch {
@@ -642,7 +642,13 @@ const Index = () => {
   const unlockAudio = () => {
     const p = getPlayer();
     if (!p.paused) return;
-    loadTrack(p, trackSrcRef.current);
+    const local = peekSongUrl(trackSrcRef.current);
+    if (local && p.dataset.src !== trackSrcRef.current) {
+      p.src = local;
+      p.dataset.src = trackSrcRef.current;
+    } else if (!local && !p.src) {
+      p.src = SILENT_WAV; // the real song is set once it is saved on the device
+    }
     p.muted = true;
     p.play().catch(() => {
       /* interrupted by the pause below: expected */
@@ -845,7 +851,13 @@ const Index = () => {
               aria-label={soundOn ? t('stopMusic') : t('playMusic')}
             >
               <Volume2 className="h-4 w-4" />
-              {soundOn ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {musicLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : soundOn ? (
+                <Pause className="h-4 w-4" />
+              ) : (
+                <Play className="h-4 w-4" />
+              )}
               <span className="hidden sm:inline">{soundOn ? t('stop') : t('play')}</span>
             </button>
           </div>
