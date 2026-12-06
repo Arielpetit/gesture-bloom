@@ -594,8 +594,26 @@ const Index = () => {
     await document.documentElement.requestFullscreen();
   };
 
+  /**
+   * Browsers (Safari/iOS above all) only let audio start inside a tap or click.
+   * The song normally starts later, from a hand gesture, which is not one, so
+   * "unlock" the player now, silently, while we are still inside the click.
+   */
+  const unlockAudio = () => {
+    const p = getPlayer();
+    if (!p.paused) return;
+    loadTrack(p, trackSrcRef.current);
+    p.muted = true;
+    p.play().catch(() => {
+      /* interrupted by the pause below: expected */
+    });
+    p.pause();
+    p.muted = false;
+  };
+
   const begin = (mode: TrackingMode) => {
     haptic();
+    unlockAudio();
     setTrackingMode(mode);
     setStage('story');
   };
