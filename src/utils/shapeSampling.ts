@@ -8,17 +8,21 @@ export interface ParticleShape {
   colors?: Float32Array;
   /** Flat shapes face the camera and stop spinning, like text. */
   flat: boolean;
+  /** Text only: when (seconds) the pen writes each sample point. */
+  order?: Float32Array;
 }
 
 let nextId = 0;
 
 export function shapeFromText(text: string): ParticleShape {
   const clean = text.trim().slice(0, 60) || 'Hello';
+  const order = new Float32Array(8000);
   return {
     id: `text-${nextId++}`,
     label: clean,
-    points: generatePattern('wordSimple', 8000, 1, [clean]),
+    points: generatePattern('wordSimple', 8000, 1, [clean], order),
     flat: true,
+    order,
   };
 }
 

@@ -4,7 +4,9 @@ export function generatePattern(
   type: PatternType,
   count: number,
   scale: number = 1,
-  customLines?: string[]
+  customLines?: string[],
+  /** Filled for text patterns: when (seconds) the "pen" writes each particle. */
+  order?: Float32Array
 ): Float32Array {
   const positions = new Float32Array(count * 3);
 
@@ -19,12 +21,12 @@ export function generatePattern(
     case 'victoryHeart': generateVictoryHeart(positions, count, scale, customLines ?? ['JE T\'AIME !', '❤️']); break;
     case 'love': generateLoveText(positions, count, scale); break;
     case 'ambient': generateAmbientCloud(positions, count, scale); break;
-    case 'wordArrival': generateTextPattern(positions, count, scale, customLines ?? ['Certaines personnes', 'arrivent sans prevenir']); break;
-    case 'wordMoments': generateTextPattern(positions, count, scale, customLines ?? ['Tu rends', 'mes moments plus beaux']); break;
-    case 'wordSimple': generateTextPattern(positions, count, scale, customLines ?? ['Avec toi', 'tout est plus simple']); break;
-    case 'wordEnergy': generateTextPattern(positions, count, scale, customLines ?? ['J aime', 'ton energie']); break;
-    case 'wordFromMe': generateTextPattern(positions, count, scale, customLines ?? ['Je voulais creer', 'quelque chose de moi']); break;
-    case 'wordQuestion': generateTextPattern(positions, count, scale, customLines ?? ['Veux-tu etre', 'ma petite amie ?']); break;
+    case 'wordArrival': generateTextPattern(positions, count, scale, customLines ?? ['Certaines personnes', 'arrivent sans prevenir'], order); break;
+    case 'wordMoments': generateTextPattern(positions, count, scale, customLines ?? ['Tu rends', 'mes moments plus beaux'], order); break;
+    case 'wordSimple': generateTextPattern(positions, count, scale, customLines ?? ['Avec toi', 'tout est plus simple'], order); break;
+    case 'wordEnergy': generateTextPattern(positions, count, scale, customLines ?? ['J aime', 'ton energie'], order); break;
+    case 'wordFromMe': generateTextPattern(positions, count, scale, customLines ?? ['Je voulais creer', 'quelque chose de moi'], order); break;
+    case 'wordQuestion': generateTextPattern(positions, count, scale, customLines ?? ['Veux-tu etre', 'ma petite amie ?'], order); break;
     default: generateSphere(positions, count, scale);
   }
 
@@ -214,7 +216,13 @@ function generateLoveText(positions: Float32Array, count: number, scale: number)
   }
 }
 
-function generateTextPattern(positions: Float32Array, count: number, scale: number, lines: string[]) {
+function generateTextPattern(
+  positions: Float32Array,
+  count: number,
+  scale: number,
+  lines: string[],
+  order?: Float32Array
+) {
   const points = sampleTextPoints(lines);
 
   if (points.length === 0) {
@@ -232,10 +240,31 @@ function generateTextPattern(positions: Float32Array, count: number, scale: numb
     positions[i * 3] = basePoint.x * textScale + (Math.random() - 0.5) * noise;
     positions[i * 3 + 1] = basePoint.y * textScale + (Math.random() - 0.5) * noise;
     positions[i * 3 + 2] = (Math.random() - 0.5) * depth;
+    if (order) order[i] = basePoint.t + Math.random() * 0.03;
   }
 }
 
-function sampleTextPoints(lines: string[]) {
+// Handwriting speed. The whole sentence is squeezed into MAX_WRITE_SECONDS if longer.
+const SECONDS_PER_CHAR = 0.065;
+const WORD_PAUSE = 0.14;
+const LINE_PAUSE = 0.22;
+const MAX_WRITE_SECONDS = 5.5;
+
+interface TextPoint {
+  x: number;
+  y: number;
+  /** Seconds after writing starts when the pen reaches this point. */
+  t: number;
+}
+
+interface WordSpan {
+  x0: number;
+  x1: number;
+  start: number;
+  duration: number;
+}
+
+function sampleTextPoints(lines: string[]): TextPoint[] {
   const canvas = document.createElement('canvas');
   const width = 1400;
   const height = 650; // Increased for better breathing room
@@ -285,6 +314,10 @@ function sampleTextPoints(lines: string[]) {
   const lineHeight = fontSize * 1.05;
   const startY = height / 2 - ((finalLines.length - 1) * lineHeight) / 2;
 
+  // Timeline of the pen: lines top to bottom, words left to right, a pause between words.
+  const layout: { y: number; size: number; words: WordSpan[] }[] = [];
+  let clock = 0;
+
   finalLines.forEach((line, index) => {
     let fittedSize = fontSize;
     ctx.font = `800 ${fittedSize}px Outfit, Arial, sans-serif`;
@@ -294,11 +327,45 @@ function sampleTextPoints(lines: string[]) {
       ctx.font = `800 ${fittedSize}px Outfit, Arial, sans-serif`;
     }
 
-    ctx.fillText(line, width / 2, startY + index * lineHeight);
+    const y = startY + index * lineHeight;
+    ctx.fillText(line, width / 2, y);
+
+    const left = width / 2 - ctx.measureText(line).width / 2;
+    const words: WordSpan[] = [];
+    const parts = line.split(' ');
+    parts.forEach((word, wi) => {
+      if (!word) return;
+      const before = parts.slice(0, wi).join(' ');
+      const x0 = left + (wi > 0 ? ctx.measureText(before + ' ').width : 0);
+      const x1 = x0 + ctx.measureText(word).width;
+      const duration = Math.max(0.12, [...word].length * SECONDS_PER_CHAR);
+      words.push({ x0, x1, start: clock, duration });
+      clock += duration + WORD_PAUSE;
+    });
+    clock += LINE_PAUSE - WORD_PAUSE;
+    layout.push({ y, size: fittedSize, words });
   });
+  const squeeze = clock > MAX_WRITE_SECONDS ? MAX_WRITE_SECONDS / clock : 1;
+
+  const writeTime = (px: number, py: number) => {
+    let line = layout[0];
+    for (const l of layout) if (Math.abs(py - l.y) < Math.abs(py - line.y)) line = l;
+    if (!line || line.words.length === 0) return 0;
+    let word = line.words[line.words.length - 1];
+    for (const w of line.words) {
+      if (px <= w.x1 + 4) {
+        word = w;
+        break;
+      }
+    }
+    const frac = Math.min(1, Math.max(0, (px - word.x0) / Math.max(1, word.x1 - word.x0)));
+    // A slight slant: the top of a letter is drawn a moment before its bottom.
+    const slant = ((py - line.y) / line.size) * 0.05;
+    return Math.max(0, (word.start + frac * word.duration + slant) * squeeze);
+  };
 
   const data = ctx.getImageData(0, 0, width, height).data;
-  const points: { x: number; y: number }[] = [];
+  const points: TextPoint[] = [];
   const step = 4; // Denser sampling for better readability
 
   for (let y = 0; y < height; y += step) {
@@ -308,6 +375,7 @@ function sampleTextPoints(lines: string[]) {
         points.push({
           x: (x / width - 0.5) * 2,
           y: -(y / height - 0.5) * 1.25,
+          t: writeTime(x, y),
         });
       }
     }

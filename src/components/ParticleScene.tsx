@@ -34,6 +34,8 @@ interface ParticleSceneProps {
 const isTextPattern = (pattern: PatternType) => pattern.startsWith('word');
 
 const TRANSITION_SECONDS = 1.5;
+/** Seconds one bit of "ink" takes to land after the pen reaches it. */
+const INK_SECONDS = 0.16;
 const BURSTS = 6;
 const BURST_LIFE = 1.9;
 const FIREWORK_COLORS = ['#ffffff', '#ffb347', '#ff4fa3', '#5ee7ff', '#ffe66d', '#c77dff'];
@@ -102,6 +104,12 @@ const VERT = /* glsl */ `
   uniform vec3  uHand;
   uniform vec3  uColCore;
   uniform vec3  uColEdge;
+  uniform float uWrite;       // seconds the pen has been writing the current text
+  uniform float uWriting;     // 1 when the current shape is written like handwriting
+  uniform float uWritePrev;   // same, frozen, for the shape we are leaving
+  uniform float uPrevWriting;
+  attribute float aOrder;     // when the pen reaches this particle (seconds)
+  attribute float aFromOrder; // same, for the shape we are leaving
   attribute vec3 aFrom;
   attribute vec3 aTo;
   attribute vec4 aSeed;
@@ -119,6 +127,26 @@ const VERT = /* glsl */ `
     float b = clamp((uT - 0.3 - stag) / (0.7 - stag), 0.0, 1.0);
     b = 1.0 - pow(1.0 - b, 4.0);
     vec3 p = uT < 0.3 ? mix(aFrom, scatter, a) : mix(scatter, aTo, b);
+
+    // ---- handwriting: text is drawn stroke by stroke, word by word, like a pen on paper
+    const float INK = ${INK_SECONDS.toFixed(2)};
+    // Parts of the old text the pen had not reached yet stay invisible while it leaves.
+    float inkOld = uPrevWriting > 0.5 ? clamp((uWritePrev - aFromOrder) / INK, 0.0, 1.0) : 1.0;
+    float ink = 1.0;
+    float tip = 0.0;
+    if (uT < 0.3) {
+      // The old shape dissolves; it fades out when new text is about to be written.
+      ink = inkOld * (uWriting > 0.5 ? 1.0 - a : 1.0);
+    } else if (uWriting > 0.5) {
+      ink = clamp((uWrite - aOrder) / INK, 0.0, 1.0);
+      float e = 1.0 - pow(1.0 - ink, 3.0);
+      // Ink lands at the pen tip with a tiny flick, then settles into the letter.
+      vec3 flick = (aSeed.xyz - 0.5) * vec3(0.2, 0.2, 0.15) + vec3(0.05, 0.08, 0.0);
+      p = aTo + flick * (1.0 - e);
+      tip = ink * (1.0 - ink) * 4.0;
+    } else {
+      ink = max(inkOld, b);
+    }
     vec3 rest = p;
 
     float act = sin(clamp(uT, 0.0, 1.0) * 3.14159);
@@ -178,9 +206,10 @@ const VERT = /* glsl */ `
     float glint = smoothstep(0.93, 1.0, sin(t * 5.0 + aSeed.x * 62.83)) * (1.0 - uText) * uMotion;
     float core = exp(-length(p) * 0.35) * (1.0 - uImgMix * 0.8);
     vCol = base * (1.0 + glint * 1.4 + core * 0.45);
-    vFade = smoothstep(34.0, 7.0, -mv.z);
+    vCol = mix(vCol, vec3(1.0, 0.95, 0.85) * 1.4, tip * 0.4); // glowing pen tip
+    vFade = smoothstep(34.0, 7.0, -mv.z) * smoothstep(0.0, 0.3, ink);
 
-    float size = uSize * uPx / max(0.5, -mv.z) * (1.0 + glint * 0.9);
+    float size = uSize * uPx / max(0.5, -mv.z) * (1.0 + glint * 0.9 + tip * 0.35);
     gl_PointSize = clamp(size, 1.2, 64.0);
   }
 `;
@@ -264,7 +293,18 @@ export function ParticleScene({
     camera.position.set(0, 0, 7);
 
     // ---------- main particle geometry (all motion lives in the shader)
-    const initialPositions = generatePattern(pattern, particleCount, 1, customText ? customText.split('\n') : undefined);
+    const initialOrder = new Float32Array(particleCount);
+    const initialPositions = generatePattern(
+      pattern,
+      particleCount,
+      1,
+      customText ? customText.split('\n') : undefined,
+      initialOrder
+    );
+    const aOrder = new THREE.BufferAttribute(initialOrder, 1);
+    const aFromOrder = new THREE.BufferAttribute(initialOrder.slice(), 1);
+    aOrder.setUsage(THREE.DynamicDrawUsage);
+    aFromOrder.setUsage(THREE.DynamicDrawUsage);
     const aTo = new THREE.BufferAttribute(initialPositions.slice(), 3);
     const aFrom = new THREE.BufferAttribute(initialPositions.slice(), 3);
     aTo.setUsage(THREE.DynamicDrawUsage);
@@ -282,6 +322,8 @@ export function ParticleScene({
     geometry.setAttribute('aTo', aTo);
     geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
     geometry.setAttribute('aImg', aImg);
+    geometry.setAttribute('aOrder', aOrder);
+    geometry.setAttribute('aFromOrder', aFromOrder);
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60);
 
     const colCore = new THREE.Color(color.color);
@@ -308,6 +350,10 @@ export function ParticleScene({
       uHand: { value: new THREE.Vector3() },
       uColCore: { value: colCore },
       uColEdge: { value: colEdge },
+      uWrite: { value: 0 },
+      uWriting: { value: isTextPattern(pattern) ? 1 : 0 },
+      uWritePrev: { value: 0 },
+      uPrevWriting: { value: 0 },
     };
 
     const material = new THREE.ShaderMaterial({
@@ -395,6 +441,8 @@ export function ParticleScene({
     let halfWidth = halfWidthOf(initialPositions);
     let imgTarget = 0;
     let transition = 0.3;
+    let writing = isTextPattern(pattern);
+    let writeClock = 0;
     let scale = 1;
     let targetScale = 1;
     let openSmooth = 0.5;
@@ -465,6 +513,12 @@ export function ParticleScene({
         currentShape = shape;
         (aFrom.array as Float32Array).set(aTo.array as Float32Array);
         const to = aTo.array as Float32Array;
+        // Remember how far the pen got on the shape we are leaving.
+        const order = aOrder.array as Float32Array;
+        (aFromOrder.array as Float32Array).set(order);
+        uniforms.uPrevWriting.value = writing ? 1 : 0;
+        uniforms.uWritePrev.value = writeClock;
+        writeClock = 0;
 
         if (shape) {
           // Spread particles over the shape's sample points.
@@ -480,15 +534,22 @@ export function ParticleScene({
               img[i * 3 + 1] = shape.colors[k * 3 + 1];
               img[i * 3 + 2] = shape.colors[k * 3 + 2];
             }
+            order[i] = shape.order ? shape.order[k] : 0;
           }
           aImg.needsUpdate = true;
           imgTarget = shape.colors ? 1 : 0;
           textMode = shape.flat;
+          writing = !!shape.order;
         } else {
-          to.set(generatePattern(next, particleCount, 1, text ? text.split('\n') : undefined));
+          order.fill(0);
+          to.set(generatePattern(next, particleCount, 1, text ? text.split('\n') : undefined, order));
           imgTarget = 0;
           textMode = isFlatPattern(next);
+          writing = isTextPattern(next);
         }
+        uniforms.uWriting.value = writing ? 1 : 0;
+        aOrder.needsUpdate = true;
+        aFromOrder.needsUpdate = true;
         aFrom.needsUpdate = true;
         aTo.needsUpdate = true;
         uniforms.uRadius.value = radiusOf(to);
@@ -587,6 +648,8 @@ export function ParticleScene({
 
       // ----- transition clock
       if (transition < 1) transition = Math.min(1, transition + dt / TRANSITION_SECONDS);
+      // The pen starts as the old shape finishes dissolving.
+      if (writing && transition >= 0.25) writeClock += dt * (L.reducedMotion ? 2 : 1);
 
       // ----- scale from gesture openness
       // ----- open hand = expand, fist = contract (on every screen)
@@ -647,6 +710,7 @@ export function ParticleScene({
       // ----- uniforms
       uniforms.uTime.value = elapsed;
       uniforms.uT.value = transition;
+      uniforms.uWrite.value = writeClock;
       uniforms.uScale.value = scale;
       uniforms.uSpread.value = spread;
       uniforms.uMotion.value += (motion - uniforms.uMotion.value) * 0.1;
